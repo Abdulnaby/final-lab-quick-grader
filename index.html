@@ -296,6 +296,36 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
 }
 </style></head>
 <body>
+
+<div id="doctorAccess" class="setup-modal" hidden role="dialog" aria-modal="true">
+ <div class="setup-modal-card"><h3>Doctor Dashboard Access</h3><p id="doctorAccessHint">Enter your administrator password.</p>
+ <input id="doctorPasswordInput" type="password" autocomplete="current-password" placeholder="Doctor password" style="width:100%;padding:12px;margin:10px 0">
+ <div class="course-actions"><button id="doctorLoginBtn">Continue</button><button id="doctorCancelBtn" class="secondary">Cancel</button></div><div id="doctorAccessMsg" class="notice"></div></div>
+</div>
+<div id="adminInputModal" class="setup-modal" hidden role="dialog" aria-modal="true" aria-labelledby="adminInputTitle">
+ <div class="setup-modal-card" style="text-align:left">
+  <h3 id="adminInputTitle">Admin</h3>
+  <label id="adminInputLabel" for="adminInputValue">Name</label>
+  <input id="adminInputValue" type="text" style="width:100%;padding:12px;margin:10px 0;border:1px solid #b8cbbd;border-radius:9px;font-size:16px">
+  <div class="course-actions" style="justify-content:flex-end">
+   <button type="button" id="adminInputCancel" class="secondary">Cancel</button>
+   <button type="button" id="adminInputSave">Save</button>
+  </div>
+ </div>
+</div>
+<div id="doctorDashboard" class="course-screen" style="display:none;align-items:flex-start;overflow:auto;padding:24px 12px">
+ <div class="course-panel" style="max-width:900px;width:100%">
+  <div class="course-head"><div><h2>Doctor Dashboard</h2><div class="hint">System configuration · Local changes until exported and published</div></div><button id="doctorCloseBtn" class="secondary">Close</button></div>
+  <div class="course-data-grid">
+   <div class="course-data-card"><h3>Courses</h3><div id="adminCourseSummary"></div><div class="course-actions"><button id="adminAddCourseBtn">Add Course</button><button id="adminRenameCourseBtn" class="secondary">Rename Selected</button><button id="adminDeleteCourseBtn" class="danger">Delete Selected</button></div></div>
+   <div class="course-data-card"><h3>Shared Teaching Assistants</h3><div id="adminTaSummary"></div><div class="course-actions"><button id="adminManageTaBtn" class="secondary">Manage TA List</button></div></div>
+  </div>
+  <div class="course-data-card" style="margin-top:14px"><h3>Selected Course Setup</h3><label for="adminCoursePicker">Course</label><select id="adminCoursePicker" class="course-picker"></select><div class="course-actions"><button id="adminImportStudentsBtn">Import / Update Students</button><button id="adminImportExperimentsBtn" class="secondary">Import Experiments</button><button id="adminExportResultsBtn" class="secondary">Export Course Results</button></div><div id="adminCourseStatus" class="notice"></div></div>
+  <div class="course-data-card" style="margin-top:14px"><h3>Backup & Publish Preparation</h3><p class="hint">Export the shared setup file, then upload it to the GitHub repository as <b>system-config.json</b>. Export the full backup separately to preserve local grading records.</p><div class="course-actions"><button id="adminExportSetupBtn">Export Shared Setup</button><button id="adminImportSetupBtn" class="secondary">Import Shared Setup</button><button id="adminFullBackupBtn" class="secondary">Full System Backup</button><button id="adminRestoreBackupBtn" class="secondary">Restore Full Backup</button></div><input id="adminStudentsFile" type="file" accept=".xlsx,.csv" hidden><input id="adminExperimentsFile" type="file" accept=".xlsx,.csv" hidden><input id="adminJsonFile" type="file" accept=".json" hidden><div id="adminPublishStatus" class="notice"></div></div>
+  <div class="hint" style="margin-top:12px">Security note: this password gate is a convenience lock only. GitHub Pages is static hosting; it does not provide secure administrator authentication. Do not store GitHub tokens or confidential credentials in this app.</div>
+ </div>
+</div>
+
 <div id="courseScreen" class="course-screen">
  <div class="course-panel"><h1>Final Lab Quick Grader</h1><div id="dbInitStatus" class="notice" style="display:block">Preparing local database…</div><label for="coursePicker">Select Course</label><select id="coursePicker" class="course-picker"></select>
  <div class="course-main-actions">
@@ -303,6 +333,7 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
  <button id="openCourseBtn" class="secondary home-manage-btn">Course Setup</button>
 </div>
 <div class="course-actions course-admin-actions">
+ <button id="doctorDashboardBtn" class="secondary">Doctor Dashboard</button>
  <button id="createCourseBtn" class="secondary">Create Course</button>
  <button id="renameCourseBtn" class="secondary">Rename</button>
  <button id="deleteCourseBtn" class="danger">Delete Course</button>
@@ -964,6 +995,87 @@ $("saveBtn").onclick=save;
 
 
 ["keydown","pointerdown","input"].forEach(ev=>document.addEventListener(ev,touch,{passive:true}));
+
+const ADMIN_PASS_KEY="flqg_doctor_password_v1", CONFIG_URL="./system-config.json";
+let doctorUnlocked=false;
+function openDoctorAccess(){
+ const saved=localStorage.getItem(ADMIN_PASS_KEY);
+ $("doctorAccessHint").textContent=saved?"Enter your administrator password.":"Create a password for this browser's Doctor Dashboard.";
+ $("doctorPasswordInput").value="";$("doctorAccessMsg").style.display="none";$("doctorAccess").hidden=false;setTimeout(()=>$("doctorPasswordInput").focus(),50);
+}
+function closeDoctorAccess(){$("doctorAccess").hidden=true}
+function openDoctorDashboard(){
+ closeDoctorAccess();$("courseScreen").style.display="none";$("courseDataScreen").style.display="none";document.querySelector(".wrap").style.display="none";$("doctorDashboard").style.display="flex";renderDoctorDashboard();
+}
+function renderDoctorDashboard(){
+ const cs=getCourses();$("adminCoursePicker").innerHTML=cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+ $("adminCourseSummary").innerHTML=cs.map(c=>`<div style="padding:5px 0"><b>${esc(c.name)}</b> <span class="hint">(${esc(c.id)})</span></div>`).join("");
+ const tas=getTaList();$("adminTaSummary").textContent=`${tas.length} names in the shared TA list`;
+}
+function closeDoctorDashboard(){$("doctorDashboard").style.display="none";showCourseScreen()}
+function adminCourseId(){return $("adminCoursePicker").value}
+async function exportSharedSetup(){
+ const courses=getCourses(), experiments={};for(const c of courses)experiments[c.id]=getExperiments(c.id);
+ const all=await reqP(tx(STORE).getAll());const roster=all.filter(r=>courses.some(c=>c.id===r.courseId)).map(r=>({courseId:r.courseId,id:String(r.id),name:r.name||"",section:r.section||"",examDate:r.examDate||"",examTime:r.examTime||"",shift:r.shift||""}));
+ const payload={format:"FinalLabQuickGraderSetup",version:1,exportedAt:new Date().toISOString(),courses,experiments,taList:getTaList(),roster};
+ download(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),"system-config.json");notice("adminPublishStatus","Shared setup exported. Upload this file to GitHub as system-config.json to distribute it.","ok");
+}
+async function importSharedSetup(file){
+ const x=JSON.parse(await file.text());if(x.format!=="FinalLabQuickGraderSetup"||!Array.isArray(x.courses)||!Array.isArray(x.roster))throw Error("Invalid shared setup file.");
+ const merged=[...getCourses()];for(const c of x.courses){if(!c.id||!c.name)continue;const i=merged.findIndex(v=>v.id===c.id);if(i<0)merged.push(c);else merged[i]={...merged[i],name:c.name};}setCourses(merged);
+ for(const [id,names] of Object.entries(x.experiments||{}))if(Array.isArray(names))setExperiments(names,id);
+ if(Array.isArray(x.taList))saveTaList(x.taList);
+ let added=0,updated=0;for(const st of x.roster){if(!st.courseId||!st.id)continue;const key=`${st.courseId}::${normId(st.id)}`;const old=await reqP(tx(STORE).get(key));const r=old||{dbKey:key,courseId:st.courseId,id:normId(st.id),result:false,createdAt:new Date().toISOString()};r.name=st.name||r.name||"";for(const k of ["section","examDate","examTime","shift"])if(st[k]!==undefined)r[k]=st[k];await reqP(tx(STORE,"readwrite").put(r));old?updated++:added++;}
+ renderDoctorDashboard();renderCoursePicker();notice("adminPublishStatus",`Setup imported: ${added} students added, ${updated} updated. Existing marks were preserved.`,"ok");
+}
+async function exportFullBackup(){
+ const backup={format:"FinalLabQuickGraderFullBackup",version:1,exportedAt:new Date().toISOString(),courses:getCourses(),experiments:JSON.parse(localStorage.getItem(EXP_KEY)||"{}"),taList:getTaList(),activeTa:localStorage.getItem(TA_ACTIVE_KEY)||"",records:await reqP(tx(STORE).getAll()),history:await allHistory()};
+ download(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}),"Final_Lab_Quick_Grader_Full_Backup.json");notice("adminPublishStatus","Full backup downloaded. Keep it in a safe location.","ok");
+}
+async function restoreFullBackup(file){
+ const b=JSON.parse(await file.text());if(b.format!=="FinalLabQuickGraderFullBackup"||!Array.isArray(b.records))throw Error("Invalid full backup file.");
+ if(!confirm(`Restore backup from ${b.exportedAt||"unknown date"}? Existing student records with the same course and ID will be preserved; missing records will be added.`))return;
+ if(Array.isArray(b.courses))setCourses(b.courses);if(b.experiments&&typeof b.experiments==="object")localStorage.setItem(EXP_KEY,JSON.stringify(b.experiments));if(Array.isArray(b.taList))saveTaList(b.taList);if(b.activeTa)localStorage.setItem(TA_ACTIVE_KEY,b.activeTa);
+ let added=0;for(const r of b.records){if(!r.dbKey)continue;const old=await reqP(tx(STORE).get(r.dbKey));if(!old){await reqP(tx(STORE,"readwrite").put(r));added++;}}
+ if(Array.isArray(b.history)){for(const h of b.history)if(h.eventId&&!await reqP(tx(HIST).get(h.eventId)))await addHistory(h);}
+ renderDoctorDashboard();renderCoursePicker();notice("adminPublishStatus",`Backup restored. ${added} missing records added; existing records were not overwritten.`,"ok");
+}
+let adminDialogResolve=null;
+function showAdminInput(title,label,initial="",multiline=false){
+ return new Promise(resolve=>{
+  adminDialogResolve=resolve;
+  $("adminInputTitle").textContent=title;
+  $("adminInputLabel").textContent=label;
+  const old=$("adminInputValue");
+  const next=document.createElement(multiline?"textarea":"input");
+  next.id="adminInputValue";next.style.cssText="width:100%;padding:12px;margin:10px 0;border:1px solid #b8cbbd;border-radius:9px;font-size:16px;"+(multiline?"min-height:220px;resize:vertical;":"");
+  if(multiline)next.value=initial;else{next.type="text";next.value=initial;}
+  old.replaceWith(next);
+  $("adminInputModal").hidden=false;
+  setTimeout(()=>next.focus(),30);
+ });
+}
+function closeAdminInput(value){$("adminInputModal").hidden=true;const done=adminDialogResolve;adminDialogResolve=null;if(done)done(value);}
+function initDoctorDashboard(){
+ $("adminInputCancel").onclick=()=>closeAdminInput(null);
+ $("adminInputSave").onclick=()=>closeAdminInput($("adminInputValue").value);
+ $("adminInputValue").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.tagName!=="TEXTAREA"){e.preventDefault();$("adminInputSave").click();}});
+ $("doctorDashboardBtn").onclick=openDoctorAccess;$("doctorCancelBtn").onclick=closeDoctorAccess;$("doctorCloseBtn").onclick=closeDoctorDashboard;
+ $("doctorLoginBtn").onclick=()=>{const v=$("doctorPasswordInput").value;if(!v){notice("doctorAccessMsg","Enter a password.","err");return;}const saved=localStorage.getItem(ADMIN_PASS_KEY);if(!saved){localStorage.setItem(ADMIN_PASS_KEY,v);doctorUnlocked=true;openDoctorDashboard();}else if(v===saved){doctorUnlocked=true;openDoctorDashboard();}else notice("doctorAccessMsg","Incorrect password.","err");};
+ $("doctorPasswordInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("doctorLoginBtn").click()});
+ $("adminAddCourseBtn").onclick=async()=>{const n=await showAdminInput("Add New Course","Course name");if(n===null||!n.trim())return;const id="course_"+uid().replace(/[^a-z0-9]/gi,"").slice(0,16);setCourses([...getCourses(),{id,name:n.trim()}]);setExperiments([],id);renderDoctorDashboard();renderCoursePicker();$("adminCoursePicker").value=id;notice("adminCourseStatus",`Course ${n.trim()} added. Import its students and experiments next.`,"ok");};
+ $("adminRenameCourseBtn").onclick=async()=>{const c=getCourses().find(c=>c.id===adminCourseId());if(!c){notice("adminCourseStatus","Select a course first in Selected Course Setup.","warn");return;}const n=await showAdminInput("Rename Course","New course name",c.name);if(n&&n.trim()){setCourses(getCourses().map(v=>v.id===c.id?{...v,name:n.trim()}:v));renderDoctorDashboard();renderCoursePicker();$("adminCoursePicker").value=c.id;}};
+ $("adminDeleteCourseBtn").onclick=async()=>{const c=getCourses().find(c=>c.id===adminCourseId());if(!c)return;const rows=(await reqP(tx(STORE).getAll())).filter(r=>r.courseId===c.id);if(!await showAdminInput("Confirm course deletion",`Type DELETE to permanently remove ${c.name} and its ${rows.length} roster/result records.`)!=="DELETE")return;for(const r of rows)await reqP(tx(STORE,"readwrite").delete(r.dbKey));setCourses(getCourses().filter(v=>v.id!==c.id));let ex=JSON.parse(localStorage.getItem(EXP_KEY)||"{}");delete ex[c.id];localStorage.setItem(EXP_KEY,JSON.stringify(ex));renderDoctorDashboard();renderCoursePicker();};
+ $("adminManageTaBtn").onclick=async()=>{const entered=await showAdminInput("Manage Shared TA List","Enter one TA name per line",getTaList().join("\n"),true);if(entered!==null){saveTaList(entered.split(/\r?\n/).map(x=>x.trim()).filter(Boolean));renderDoctorDashboard();notice("adminCourseStatus",`${getTaList().length} shared TA names saved on this device.`,"ok");}};
+ $("adminImportStudentsBtn").onclick=()=>$("adminStudentsFile").click();$("adminImportExperimentsBtn").onclick=()=>$("adminExperimentsFile").click();
+ $("adminStudentsFile").onchange=async e=>{try{if(e.target.files[0]){activeCourseId=adminCourseId();await importRoster(e.target.files[0]);notice("adminCourseStatus","Student roster imported. Existing marks were retained unless an imported mark was explicitly supplied.","ok");}}catch(err){notice("adminCourseStatus",err.message,"err")}e.target.value=""};
+ $("adminExperimentsFile").onchange=async e=>{try{if(e.target.files[0]){activeCourseId=adminCourseId();await importExperimentList(e.target.files[0]);renderDoctorDashboard();}}catch(err){notice("adminCourseStatus",err.message,"err")}e.target.value=""};
+ $("adminExportResultsBtn").onclick=()=>{activeCourseId=adminCourseId();exportXlsx()};$("adminExportSetupBtn").onclick=exportSharedSetup;
+ $("adminImportSetupBtn").onclick=()=>{$("adminJsonFile").dataset.mode="setup";$ ("adminJsonFile").click()};$("adminFullBackupBtn").onclick=exportFullBackup;
+ $("adminRestoreBackupBtn").onclick=()=>{$("adminJsonFile").dataset.mode="backup";$ ("adminJsonFile").click()};
+ $("adminJsonFile").onchange=async e=>{try{if(e.target.files[0]){if(e.target.dataset.mode==="backup")await restoreFullBackup(e.target.files[0]);else await importSharedSetup(e.target.files[0]);}}catch(err){notice("adminPublishStatus",err.message,"err")}e.target.value=""};
+}
+
 (async()=>{
  try{
   if(!("indexedDB" in window))throw new Error("This browser does not support local database storage.");
@@ -972,7 +1084,10 @@ $("saveBtn").onclick=save;
   const rosterSeed=await seedInitialRoster();
   const engineeringSeed=await seedEngineeringRoster();
   seedDefaultCourseSettings();
+  // Shared configuration is published as system-config.json beside index.html.
+  try{if(location.protocol.startsWith("http")){const response=await fetch(CONFIG_URL,{cache:"no-store"});if(response.ok){const cfg=await response.json();if(cfg.format==="FinalLabQuickGraderSetup"){await importSharedSetup(new File([JSON.stringify(cfg)],"system-config.json",{type:"application/json"}));}}}}catch(e){console.warn("Shared configuration not loaded:",e)}
   initTaControls();
+  initDoctorDashboard();
   $("gradingSetupModalOk").onclick=()=>{$("gradingSetupModal").hidden=true;};
   $("gradingSetupModal").addEventListener("click",e=>{if(e.target.id==="gradingSetupModal")$("gradingSetupModal").hidden=true;});
   initExperimentPicker();

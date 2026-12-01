@@ -295,8 +295,14 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
  .course-switch-prominent #changeCourseBtn{top:auto;bottom:9px;right:50%;transform:translateX(50%);min-height:34px;padding:6px 13px}
 }
 
-/* v2.24 — TA home exposes only Start Grading and Doctor Dashboard */
-.course-admin-actions[hidden], #openCourseBtn[hidden], #courseDataScreen[hidden]{display:none!important}
+/* v2.25 — hard-hide legacy course administration controls from the TA home.
+   Course administration remains available only inside Doctor Dashboard. */
+#courseScreen .course-admin-actions,
+#courseScreen #openCourseBtn,
+#courseScreen #createCourseBtn,
+#courseScreen #renameCourseBtn,
+#courseScreen #deleteCourseBtn,
+#courseDataScreen{display:none!important;visibility:hidden!important;pointer-events:none!important}
 #doctorDashboardBtn{min-height:46px}
 </style></head>
 <body>

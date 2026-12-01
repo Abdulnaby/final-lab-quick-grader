@@ -294,6 +294,10 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
  #courseExperimentTotal{font-size:14px}
  .course-switch-prominent #changeCourseBtn{top:auto;bottom:9px;right:50%;transform:translateX(50%);min-height:34px;padding:6px 13px}
 }
+
+/* v2.24 — TA home exposes only Start Grading and Doctor Dashboard */
+.course-admin-actions[hidden], #openCourseBtn[hidden], #courseDataScreen[hidden]{display:none!important}
+#doctorDashboardBtn{min-height:46px}
 </style></head>
 <body>
 
@@ -330,16 +334,17 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
  <div class="course-panel"><h1>Final Lab Quick Grader</h1><div id="dbInitStatus" class="notice" style="display:block">Preparing local database…</div><label for="coursePicker">Select Course</label><select id="coursePicker" class="course-picker"></select>
  <div class="course-main-actions">
  <button id="startGradingHomeBtn" class="home-start-btn">Start Grading</button>
- <button id="openCourseBtn" class="secondary home-manage-btn">Course Setup</button>
-</div>
-<div class="course-actions course-admin-actions">
  <button id="doctorDashboardBtn" class="secondary">Doctor Dashboard</button>
- <button id="createCourseBtn" class="secondary">Create Course</button>
- <button id="renameCourseBtn" class="secondary">Rename</button>
- <button id="deleteCourseBtn" class="danger">Delete Course</button>
+</div>
+<!-- Legacy administration controls retained hidden for backward-compatible script bindings. -->
+<div class="course-actions course-admin-actions" hidden>
+ <button id="openCourseBtn" class="secondary home-manage-btn" type="button" hidden>Course Setup</button>
+ <button id="createCourseBtn" class="secondary" type="button" hidden>Create Course</button>
+ <button id="renameCourseBtn" class="secondary" type="button" hidden>Rename</button>
+ <button id="deleteCourseBtn" class="danger" type="button" hidden>Delete Course</button>
 </div></div>
 </div>
-<div id="courseDataScreen" class="course-screen" style="display:none"><div class="course-panel">
+<div id="courseDataScreen" class="course-screen" style="display:none" hidden><div class="course-panel">
  <div class="course-head"><h2 id="courseTitle">Course Setup</h2><button id="backCoursesBtn" class="secondary">Back to Courses</button></div>
  <div class="course-data-grid">
   <div class="course-data-card"><h3>Students</h3><div id="studentCount">0 Students</div><div class="course-actions"><button id="importStudentsBtn">Import Students</button><button id="downloadStudentsBtn" class="secondary">Download Student Template</button></div></div>

@@ -295,7 +295,7 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
  .course-switch-prominent #changeCourseBtn{top:auto;bottom:9px;right:50%;transform:translateX(50%);min-height:34px;padding:6px 13px}
 }
 
-/* v2.25 — hard-hide legacy course administration controls from the TA home.
+/* v2.26 — hard-hide legacy course administration controls from the TA home.
    Course administration remains available only inside Doctor Dashboard. */
 #courseScreen .course-admin-actions,
 #courseScreen #openCourseBtn,
@@ -304,6 +304,8 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
 #courseScreen #deleteCourseBtn,
 #courseDataScreen{display:none!important;visibility:hidden!important;pointer-events:none!important}
 #doctorDashboardBtn{min-height:46px}
+/* Management lists are administered only from Doctor Dashboard, never from TA grading view. */
+#manageTaBtn,#manageExperimentBtn{display:none!important}
 </style></head>
 <body>
 
@@ -325,12 +327,12 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
 </div>
 <div id="doctorDashboard" class="course-screen" style="display:none;align-items:flex-start;overflow:auto;padding:24px 12px">
  <div class="course-panel" style="max-width:900px;width:100%">
-  <div class="course-head"><div><h2>Doctor Dashboard</h2><div class="hint">System configuration · Local changes until exported and published</div></div><button id="doctorCloseBtn" class="secondary">Close</button></div>
+  <div class="course-head"><div><h2>Doctor Dashboard</h2><div class="hint">System configuration · Shared lists, course assignments, backup and publishing</div></div><button id="doctorCloseBtn" class="secondary">Close</button></div>
   <div class="course-data-grid">
-   <div class="course-data-card"><h3>Courses</h3><div id="adminCourseSummary"></div><div class="course-actions"><button id="adminAddCourseBtn">Add Course</button><button id="adminRenameCourseBtn" class="secondary">Rename Selected</button><button id="adminDeleteCourseBtn" class="danger">Delete Selected</button></div></div>
-   <div class="course-data-card"><h3>Shared Teaching Assistants</h3><div id="adminTaSummary"></div><div class="course-actions"><button id="adminManageTaBtn" class="secondary">Manage TA List</button></div></div>
+   <div class="course-data-card"><h3>Course Management</h3><div id="adminCourseSummary"></div><div class="course-actions"><button id="adminAddCourseBtn">Add New Course</button></div></div>
+   <div class="course-data-card"><h3>Shared Management</h3><div class="course-actions"><button id="adminManageTaBtn" class="secondary">Manage Teaching Assistants</button><button id="adminManageExperimentLibraryBtn" class="secondary">Manage Experiments Library</button></div><div id="adminTaSummary" class="hint"></div><div id="adminExperimentLibrarySummary" class="hint"></div></div>
   </div>
-  <div class="course-data-card" style="margin-top:14px"><h3>Selected Course Setup</h3><label for="adminCoursePicker">Course</label><select id="adminCoursePicker" class="course-picker"></select><div class="course-actions"><button id="adminImportStudentsBtn">Import / Update Students</button><button id="adminImportExperimentsBtn" class="secondary">Import Experiments</button><button id="adminExportResultsBtn" class="secondary">Export Course Results</button></div><div id="adminCourseStatus" class="notice"></div></div>
+  <div class="course-data-card" style="margin-top:14px"><h3>Selected Course Setup</h3><label for="adminCoursePicker">Select Course</label><select id="adminCoursePicker" class="course-picker"></select><div class="course-actions"><button id="adminRenameCourseBtn" class="secondary">Rename Selected</button><button id="adminDeleteCourseBtn" class="danger">Delete Selected</button></div><div class="course-actions"><button id="adminImportStudentsBtn">Import / Update Students</button><button id="adminAssignTAsBtn" class="secondary">Assign Teaching Assistants</button><button id="adminAssignExperimentsBtn" class="secondary">Assign Experiments</button><button id="adminExportResultsBtn" class="secondary">Export Course Results</button></div><div id="adminCourseStatus" class="notice"></div></div>
   <div class="course-data-card" style="margin-top:14px"><h3>Backup & Publish Preparation</h3><p class="hint">Export the shared setup file, then upload it to the GitHub repository as <b>system-config.json</b>. Export the full backup separately to preserve local grading records.</p><div class="course-actions"><button id="adminExportSetupBtn">Export Shared Setup</button><button id="adminImportSetupBtn" class="secondary">Import Shared Setup</button><button id="adminFullBackupBtn" class="secondary">Full System Backup</button><button id="adminRestoreBackupBtn" class="secondary">Restore Full Backup</button></div><input id="adminStudentsFile" type="file" accept=".xlsx,.csv" hidden><input id="adminExperimentsFile" type="file" accept=".xlsx,.csv" hidden><input id="adminJsonFile" type="file" accept=".json" hidden><div id="adminPublishStatus" class="notice"></div></div>
   <div class="hint" style="margin-top:12px">Security note: this password gate is a convenience lock only. GitHub Pages is static hosting; it does not provide secure administrator authentication. Do not store GitHub tokens or confidential credentials in this app.</div>
  </div>
@@ -702,6 +704,12 @@ function getExperiments(cid=activeCourseId){
  return normalized;
 }
 function setExperiments(a,cid=activeCourseId){let x={};try{x=JSON.parse(localStorage.getItem(EXP_KEY)||"{}")}catch{}x[cid]=a;localStorage.setItem(EXP_KEY,JSON.stringify(x))}
+const TA_ASSIGN_KEY="flqg_course_ta_assignments_v1", EXP_LIBRARY_KEY="flqg_experiment_library_v1";
+function readMap(key){try{const v=JSON.parse(localStorage.getItem(key)||"{}");return v&&typeof v==="object"?v:{}}catch{return {}}}
+function getCourseTAs(cid){const m=readMap(TA_ASSIGN_KEY);return Array.isArray(m[cid])?m[cid]:[]}
+function setCourseTAs(cid,names){const m=readMap(TA_ASSIGN_KEY);m[cid]=[...new Set(names.map(x=>String(x||"").trim()).filter(Boolean))];localStorage.setItem(TA_ASSIGN_KEY,JSON.stringify(m));renderTaOptions()}
+function getExperimentLibrary(){const a=JSON.parse(localStorage.getItem(EXP_LIBRARY_KEY)||"null");if(Array.isArray(a))return a;const merged=[...new Set(Object.values(readMap(EXP_KEY)).flat().map(normalizeExperimentName))];localStorage.setItem(EXP_LIBRARY_KEY,JSON.stringify(merged));return merged}
+function setExperimentLibrary(a){localStorage.setItem(EXP_LIBRARY_KEY,JSON.stringify([...new Set(a.map(normalizeExperimentName).map(x=>String(x||"").trim()).filter(Boolean))]))}
 function seedDefaultCourseSettings(){
  let x={};try{x=JSON.parse(localStorage.getItem(EXP_KEY)||"{}")}catch{}
  for(const [cid,names] of Object.entries(DEFAULT_EXPERIMENTS))if(!Array.isArray(x[cid])||!x[cid].length)x[cid]=names;
@@ -731,7 +739,7 @@ function setActiveTa(name){
 function closeTaMenu(){$("taMenu").hidden=true;$("taPickerBtn").setAttribute("aria-expanded","false")}
 function openTaMenu(){$("taMenu").hidden=false;$("taPickerBtn").setAttribute("aria-expanded","true")}
 function renderTaOptions(){
- const list=getTaList(),wrap=$("taMenuList");
+ const assigned=activeCourseId?getCourseTAs(activeCourseId):[];const list=getTaList().filter(n=>!assigned.length||assigned.includes(n)),wrap=$("taMenuList");
  wrap.innerHTML=list.length?list.map(n=>`<button type="button" class="ta-option" data-name="${esc(n)}">${esc(n)}</button>`).join(""):'<div class="ta-empty">No TA names yet. Use “Manage TA List”.</div>';
  wrap.querySelectorAll(".ta-option").forEach(b=>b.onclick=()=>{setActiveTa(b.dataset.name);closeTaMenu()});
  const active=localStorage.getItem(TA_ACTIVE_KEY)||$("taName").value||"";
@@ -926,6 +934,9 @@ async function startGrading(){
  if(btn)btn.disabled=true;
  try{
   activeCourseId=course.id;
+  renderTaOptions();
+  const allowedTAs=getCourseTAs(activeCourseId);
+  if(allowedTAs.length && !allowedTAs.includes($("taName").value))setActiveTa("");
   resetGradingSessionForCourse();
   // Correct the Archimedes spelling in the experiment list and any existing saved results.
   await correctSavedExperimentSpelling();
@@ -1022,31 +1033,33 @@ function renderDoctorDashboard(){
  const cs=getCourses();$("adminCoursePicker").innerHTML=cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
  $("adminCourseSummary").innerHTML=cs.map(c=>`<div style="padding:5px 0"><b>${esc(c.name)}</b> <span class="hint">(${esc(c.id)})</span></div>`).join("");
  const tas=getTaList();$("adminTaSummary").textContent=`${tas.length} names in the shared TA list`;
+ $("adminExperimentLibrarySummary").textContent=`${getExperimentLibrary().length} experiments in the shared library`;
+ const cid=adminCourseId();const ctas=getCourseTAs(cid);const el=$("adminCourseStatus");if(el)el.textContent=cid?`Assigned TAs: ${ctas.length?ctas.join(", "):"All shared TAs (no restriction set)"} · Assigned experiments: ${getExperiments(cid).length}`:"";
 }
 function closeDoctorDashboard(){$("doctorDashboard").style.display="none";showCourseScreen()}
 function adminCourseId(){return $("adminCoursePicker").value}
 async function exportSharedSetup(){
  const courses=getCourses(), experiments={};for(const c of courses)experiments[c.id]=getExperiments(c.id);
  const all=await reqP(tx(STORE).getAll());const roster=all.filter(r=>courses.some(c=>c.id===r.courseId)).map(r=>({courseId:r.courseId,id:String(r.id),name:r.name||"",section:r.section||"",examDate:r.examDate||"",examTime:r.examTime||"",shift:r.shift||""}));
- const payload={format:"FinalLabQuickGraderSetup",version:1,exportedAt:new Date().toISOString(),courses,experiments,taList:getTaList(),roster};
+ const payload={format:"FinalLabQuickGraderSetup",version:2,exportedAt:new Date().toISOString(),courses,experiments,taList:getTaList(),taAssignments:readMap(TA_ASSIGN_KEY),experimentLibrary:getExperimentLibrary(),roster};
  download(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),"system-config.json");notice("adminPublishStatus","Shared setup exported. Upload this file to GitHub as system-config.json to distribute it.","ok");
 }
 async function importSharedSetup(file){
  const x=JSON.parse(await file.text());if(x.format!=="FinalLabQuickGraderSetup"||!Array.isArray(x.courses)||!Array.isArray(x.roster))throw Error("Invalid shared setup file.");
  const merged=[...getCourses()];for(const c of x.courses){if(!c.id||!c.name)continue;const i=merged.findIndex(v=>v.id===c.id);if(i<0)merged.push(c);else merged[i]={...merged[i],name:c.name};}setCourses(merged);
  for(const [id,names] of Object.entries(x.experiments||{}))if(Array.isArray(names))setExperiments(names,id);
- if(Array.isArray(x.taList))saveTaList(x.taList);
+ if(Array.isArray(x.taList))saveTaList(x.taList);if(x.taAssignments&&typeof x.taAssignments==="object")localStorage.setItem(TA_ASSIGN_KEY,JSON.stringify(x.taAssignments));if(Array.isArray(x.experimentLibrary))setExperimentLibrary(x.experimentLibrary);
  let added=0,updated=0;for(const st of x.roster){if(!st.courseId||!st.id)continue;const key=`${st.courseId}::${normId(st.id)}`;const old=await reqP(tx(STORE).get(key));const r=old||{dbKey:key,courseId:st.courseId,id:normId(st.id),result:false,createdAt:new Date().toISOString()};r.name=st.name||r.name||"";for(const k of ["section","examDate","examTime","shift"])if(st[k]!==undefined)r[k]=st[k];await reqP(tx(STORE,"readwrite").put(r));old?updated++:added++;}
  renderDoctorDashboard();renderCoursePicker();notice("adminPublishStatus",`Setup imported: ${added} students added, ${updated} updated. Existing marks were preserved.`,"ok");
 }
 async function exportFullBackup(){
- const backup={format:"FinalLabQuickGraderFullBackup",version:1,exportedAt:new Date().toISOString(),courses:getCourses(),experiments:JSON.parse(localStorage.getItem(EXP_KEY)||"{}"),taList:getTaList(),activeTa:localStorage.getItem(TA_ACTIVE_KEY)||"",records:await reqP(tx(STORE).getAll()),history:await allHistory()};
+ const backup={format:"FinalLabQuickGraderFullBackup",version:1,exportedAt:new Date().toISOString(),courses:getCourses(),experiments:JSON.parse(localStorage.getItem(EXP_KEY)||"{}"),experimentLibrary:getExperimentLibrary(),taAssignments:readMap(TA_ASSIGN_KEY),taList:getTaList(),activeTa:localStorage.getItem(TA_ACTIVE_KEY)||"",records:await reqP(tx(STORE).getAll()),history:await allHistory()};
  download(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}),"Final_Lab_Quick_Grader_Full_Backup.json");notice("adminPublishStatus","Full backup downloaded. Keep it in a safe location.","ok");
 }
 async function restoreFullBackup(file){
  const b=JSON.parse(await file.text());if(b.format!=="FinalLabQuickGraderFullBackup"||!Array.isArray(b.records))throw Error("Invalid full backup file.");
  if(!confirm(`Restore backup from ${b.exportedAt||"unknown date"}? Existing student records with the same course and ID will be preserved; missing records will be added.`))return;
- if(Array.isArray(b.courses))setCourses(b.courses);if(b.experiments&&typeof b.experiments==="object")localStorage.setItem(EXP_KEY,JSON.stringify(b.experiments));if(Array.isArray(b.taList))saveTaList(b.taList);if(b.activeTa)localStorage.setItem(TA_ACTIVE_KEY,b.activeTa);
+ if(Array.isArray(b.courses))setCourses(b.courses);if(b.experiments&&typeof b.experiments==="object")localStorage.setItem(EXP_KEY,JSON.stringify(b.experiments));if(Array.isArray(b.taList))saveTaList(b.taList);if(Array.isArray(b.experimentLibrary))setExperimentLibrary(b.experimentLibrary);if(b.taAssignments&&typeof b.taAssignments==="object")localStorage.setItem(TA_ASSIGN_KEY,JSON.stringify(b.taAssignments));if(b.activeTa)localStorage.setItem(TA_ACTIVE_KEY,b.activeTa);
  let added=0;for(const r of b.records){if(!r.dbKey)continue;const old=await reqP(tx(STORE).get(r.dbKey));if(!old){await reqP(tx(STORE,"readwrite").put(r));added++;}}
  if(Array.isArray(b.history)){for(const h of b.history)if(h.eventId&&!await reqP(tx(HIST).get(h.eventId)))await addHistory(h);}
  renderDoctorDashboard();renderCoursePicker();notice("adminPublishStatus",`Backup restored. ${added} missing records added; existing records were not overwritten.`,"ok");
@@ -1078,7 +1091,11 @@ function initDoctorDashboard(){
  $("adminRenameCourseBtn").onclick=async()=>{const c=getCourses().find(c=>c.id===adminCourseId());if(!c){notice("adminCourseStatus","Select a course first in Selected Course Setup.","warn");return;}const n=await showAdminInput("Rename Course","New course name",c.name);if(n&&n.trim()){setCourses(getCourses().map(v=>v.id===c.id?{...v,name:n.trim()}:v));renderDoctorDashboard();renderCoursePicker();$("adminCoursePicker").value=c.id;}};
  $("adminDeleteCourseBtn").onclick=async()=>{const c=getCourses().find(c=>c.id===adminCourseId());if(!c)return;const rows=(await reqP(tx(STORE).getAll())).filter(r=>r.courseId===c.id);if(!await showAdminInput("Confirm course deletion",`Type DELETE to permanently remove ${c.name} and its ${rows.length} roster/result records.`)!=="DELETE")return;for(const r of rows)await reqP(tx(STORE,"readwrite").delete(r.dbKey));setCourses(getCourses().filter(v=>v.id!==c.id));let ex=JSON.parse(localStorage.getItem(EXP_KEY)||"{}");delete ex[c.id];localStorage.setItem(EXP_KEY,JSON.stringify(ex));renderDoctorDashboard();renderCoursePicker();};
  $("adminManageTaBtn").onclick=async()=>{const entered=await showAdminInput("Manage Shared TA List","Enter one TA name per line",getTaList().join("\n"),true);if(entered!==null){saveTaList(entered.split(/\r?\n/).map(x=>x.trim()).filter(Boolean));renderDoctorDashboard();notice("adminCourseStatus",`${getTaList().length} shared TA names saved on this device.`,"ok");}};
- $("adminImportStudentsBtn").onclick=()=>$("adminStudentsFile").click();$("adminImportExperimentsBtn").onclick=()=>$("adminExperimentsFile").click();
+ $("adminManageExperimentLibraryBtn").onclick=async()=>{const entered=await showAdminInput("Manage Shared Experiments Library","Enter one experiment name per line",getExperimentLibrary().join("\n"),true);if(entered!==null){setExperimentLibrary(entered.split(/\r?\n/));renderDoctorDashboard();notice("adminCourseStatus","Shared experiment library saved. Assign experiments to each course separately.","ok");}};
+ $("adminAssignTAsBtn").onclick=async()=>{const cid=adminCourseId();if(!cid)return;const entered=await showAdminInput("Assign Teaching Assistants",`Select names for ${getCourses().find(c=>c.id===cid)?.name||"this course"}. Enter one name per line. Leave empty to allow all shared TAs.`,getCourseTAs(cid).join("\n"),true);if(entered!==null){const names=entered.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const invalid=names.filter(n=>!getTaList().includes(n));if(invalid.length){notice("adminCourseStatus",`These names are not in the shared list: ${invalid.join(", ")}`,"err");return;}setCourseTAs(cid,names);renderDoctorDashboard();notice("adminCourseStatus","Course TA assignments saved.","ok");}};
+ $("adminAssignExperimentsBtn").onclick=async()=>{const cid=adminCourseId();if(!cid)return;const lib=getExperimentLibrary();if(!lib.length){notice("adminCourseStatus","Add experiments to the shared library first.","warn");return;}const entered=await showAdminInput("Assign Experiments",`Choose experiments for ${getCourses().find(c=>c.id===cid)?.name||"this course"}. Enter selected names one per line. Available: ${lib.join(", ")}`,getExperiments(cid).join("\n"),true);if(entered!==null){const names=entered.split(/\r?\n/).map(x=>normalizeExperimentName(x.trim())).filter(Boolean);const invalid=names.filter(n=>!lib.includes(n));if(invalid.length){notice("adminCourseStatus",`Add these to the shared library first: ${invalid.join(", ")}`,"err");return;}setExperiments(names,cid);renderDoctorDashboard();notice("adminCourseStatus","Course experiment assignments saved.","ok");}};
+ $("adminCoursePicker").onchange=()=>renderDoctorDashboard();
+ $("adminImportStudentsBtn").onclick=()=>$("adminStudentsFile").click();
  $("adminStudentsFile").onchange=async e=>{try{if(e.target.files[0]){activeCourseId=adminCourseId();await importRoster(e.target.files[0]);notice("adminCourseStatus","Student roster imported. Existing marks were retained unless an imported mark was explicitly supplied.","ok");}}catch(err){notice("adminCourseStatus",err.message,"err")}e.target.value=""};
  $("adminExperimentsFile").onchange=async e=>{try{if(e.target.files[0]){activeCourseId=adminCourseId();await importExperimentList(e.target.files[0]);renderDoctorDashboard();}}catch(err){notice("adminCourseStatus",err.message,"err")}e.target.value=""};
  $("adminExportResultsBtn").onclick=()=>{activeCourseId=adminCourseId();exportXlsx()};$("adminExportSetupBtn").onclick=exportSharedSetup;
@@ -1095,6 +1112,7 @@ function initDoctorDashboard(){
   const rosterSeed=await seedInitialRoster();
   const engineeringSeed=await seedEngineeringRoster();
   seedDefaultCourseSettings();
+  getExperimentLibrary();
   // Shared configuration is published as system-config.json beside index.html.
   try{if(location.protocol.startsWith("http")){const response=await fetch(CONFIG_URL,{cache:"no-store"});if(response.ok){const cfg=await response.json();if(cfg.format==="FinalLabQuickGraderSetup"){await importSharedSetup(new File([JSON.stringify(cfg)],"system-config.json",{type:"application/json"}));}}}}catch(e){console.warn("Shared configuration not loaded:",e)}
   initTaControls();

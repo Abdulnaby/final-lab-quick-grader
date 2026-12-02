@@ -319,7 +319,25 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
 /* Management lists are administered only from Doctor Dashboard, never from TA grading view. */
 #manageTaBtn,#manageExperimentBtn{display:none!important}
 
-#reviewAvailabilityBtn{margin-top:10px;width:100%;background:#315c49}
+/* v2.32.1 — compact review-appointment control beside TA selector */
+#reviewAvailabilityBtn{
+  flex:0 0 auto;
+  width:auto;
+  min-width:220px;
+  min-height:52px;
+  margin:0 0 0 2px;
+  padding:10px 18px;
+  background:#315c49!important;
+  color:#fff!important;
+  border:1px solid #244d3d!important;
+  border-radius:11px;
+  font-size:15px;
+  font-weight:750;
+  white-space:nowrap;
+}
+@media(max-width:760px){
+  #reviewAvailabilityBtn{min-width:0;flex:1 1 100%;min-height:46px;margin:0}
+}
 #reviewAvailabilityModal{position:fixed;inset:0;background:rgba(10,20,15,.62);z-index:11000;display:none;align-items:center;justify-content:center;padding:16px}
 #reviewAvailabilityModal.show{display:flex}
 .review-card{background:var(--card,#fff);color:var(--text,#17251d);width:min(620px,100%);max-height:90vh;overflow:auto;border-radius:18px;padding:22px;box-shadow:0 20px 60px #0004}
@@ -430,9 +448,9 @@ button:disabled{opacity:1!important;background:#8ca99a!important;color:#fff!impo
    </div>
   </div>
  </div>
+ <button id="reviewAvailabilityBtn" type="button">مواعيد مراجعة الدرجات</button>
  <button id="manageTaBtn" type="button" class="secondary">Manage TA List</button>
 </div>
-<button id="reviewAvailabilityBtn" type="button">Grade Review Availability</button>
 <div class="experiment-row">
  <div class="field experiment-field">
   <label for="experimentPickerBtn">Choose the experiment to be graded</label>

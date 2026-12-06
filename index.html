@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<!-- v2.32: TA-specific grade records, cross-TA duplicate warning, and immutable grade history; retains v2.31 review and idle dialogs. -->
+<!-- v2.33: Adds "تخلفات" as the first Case option; preserves all v2.32 features. -->
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Final Lab Quick Grader</title>
 <style>
@@ -647,7 +647,7 @@ function renderTable(graded){
  graded=graded.slice().sort((a,b)=>a.name.localeCompare(b.name));
  $("resultsBody").innerHTML=graded.length?graded.map(r=>{
   const key=esc(r.gradeKey||gradeKey(r.courseId,r.id,r.experiment,r.taName));
-  return `<tr><td>${esc(r.id)}</td><td>${esc(r.name)}</td><td>${esc(r.taName||"—")}</td><td><b>${r.finalMark??"—"}</b></td><td>${esc(r.experiment||"—")}</td><td class="row-actions"><button class="secondary editRow" data-key="${key}">Edit</button> <button class="danger deleteRow" data-key="${key}">Delete</button></td><td class="case-cell">${r.note?`<span class="case-label case-edit" data-key="${key}">${esc(r.note)}</span>`:`<button class="caseBtn" data-key="${key}">+ Case</button>`}<select class="caseSelect note-ar" data-key="${key}" style="display:none"><option value="">Select Case</option><option>حفظ النتائج</option><option>حالة غش</option><option>تبديل تجربة</option><option>شغب أو إزعاج</option><option>ملاحظات أخرى</option><option value="__REMOVE__">Remove</option></select></td></tr>`;
+  return `<tr><td>${esc(r.id)}</td><td>${esc(r.name)}</td><td>${esc(r.taName||"—")}</td><td><b>${r.finalMark??"—"}</b></td><td>${esc(r.experiment||"—")}</td><td class="row-actions"><button class="secondary editRow" data-key="${key}">Edit</button> <button class="danger deleteRow" data-key="${key}">Delete</button></td><td class="case-cell">${r.note?`<span class="case-label case-edit" data-key="${key}">${esc(r.note)}</span>`:`<button class="caseBtn" data-key="${key}">+ Case</button>`}<select class="caseSelect note-ar" data-key="${key}" style="display:none"><option value="">Select Case</option><option>تخلفات</option><option>حفظ النتائج</option><option>حالة غش</option><option>تبديل تجربة</option><option>شغب أو إزعاج</option><option>ملاحظات أخرى</option><option value="__REMOVE__">Remove</option></select></td></tr>`;
  }).join(""):'<tr><td colspan="7">No graded students yet</td></tr>';
  document.querySelectorAll(".editRow").forEach(b=>b.onclick=()=>loadStudentByGrade(b.dataset.key));
  document.querySelectorAll(".deleteRow").forEach(b=>b.onclick=()=>deleteResultByGrade(b.dataset.key));

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
-<!-- v2.36: Fixes Doctor Dashboard course switching; retains v2.33 grading controls; bundles and replaces Engineering - Physics 101 roster safely. -->
+<!-- v2.40: Published shared course list replaces stale local course entries; retired-course grading records remain in IndexedDB. Preserves v2.39 and v2.33 features. -->
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Final Lab Quick Grader v2.39</title>
+<title>Final Lab Quick Grader v2.40</title>
 <style>
 :root{font-family:Arial,Helvetica,sans-serif;color:#17231f;background:#f3f5f3}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1180px;margin:auto;padding:22px}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
@@ -1336,8 +1336,13 @@ async function importSharedSetup(file){
  const x=JSON.parse(await file.text());
  if(x.format!=="FinalLabQuickGraderSetup"||!Array.isArray(x.courses)||!Array.isArray(x.roster))throw Error("Invalid shared setup file.");
  const incomingCourses=sanitizeCourseList(x.courses,false);
- const merged=sanitizeCourseList([...getCourses(),...incomingCourses],true);
- setCourses(merged);
+ if(!incomingCourses.length)throw Error("Shared setup contains no valid courses. Existing course settings were left unchanged.");
+ // The published shared setup is authoritative for the course picker.
+ // Replace only the local course list; do not delete IndexedDB roster or grading records for retired courses.
+ const previousCourses=getCourses();
+ const incomingCourseIds=new Set(incomingCourses.map(c=>c.id));
+ const retiredCourses=previousCourses.filter(c=>!incomingCourseIds.has(c.id));
+ setCourses(incomingCourses);
  const validCourseIds=new Set(getCourses().map(c=>c.id));
  for(const [id,names] of Object.entries(x.experiments||{}))if(validCourseIds.has(id)&&Array.isArray(names))setExperiments(names,id);
  if(Array.isArray(x.taList))saveTaList(x.taList);
@@ -1372,7 +1377,8 @@ async function importSharedSetup(file){
  await new Promise((resolve,reject)=>{t.oncomplete=resolve;t.onerror=()=>reject(t.error||new Error("Could not import shared student rosters."));t.onabort=()=>reject(t.error||new Error("Shared roster import was cancelled."));});
  if(replaceIds.has(ENGINEERING_PHYSICS_COURSE_ID))localStorage.setItem(ENGINEERING_ROSTER_SEED_KEY,ENGINEERING_ROSTER_SEED_VERSION);
  renderDoctorDashboard();renderCoursePicker();
- notice("adminPublishStatus",`Setup imported: ${added} students added, ${updated} updated, ${stale.length} obsolete roster entries removed. Existing grading records were preserved.`,"ok");
+ const retiredLabel=retiredCourses.length?` ${retiredCourses.length} old course(s) removed from the course list; their local grading records were kept.`:"";
+ notice("adminPublishStatus",`Setup imported: ${added} students added, ${updated} updated, ${stale.length} obsolete roster entries removed. Existing grading records were preserved.${retiredLabel}`,"ok");
 }
 async function exportFullBackup(){
  const backup={format:"FinalLabQuickGraderFullBackup",version:1,exportedAt:new Date().toISOString(),courses:getCourses(),experiments:JSON.parse(localStorage.getItem(EXP_KEY)||"{}"),experimentLibrary:getExperimentLibrary(),taAssignments:readMap(TA_ASSIGN_KEY),taList:getTaList(),reviewAppointments:getReviewSchedules(),activeTa:localStorage.getItem(TA_ACTIVE_KEY)||"",records:await reqP(tx(STORE).getAll()),history:await allHistory()};

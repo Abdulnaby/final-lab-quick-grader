@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
-<!-- v2.40: Published shared course list replaces stale local course entries; retired-course grading records remain in IndexedDB. Preserves v2.39 and v2.33 features. -->
+<!-- v2.41: Built directly on the user-provided v2.40 baseline. Fixes latest-first results, roster metadata preservation, and typed Excel export. -->
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Final Lab Quick Grader v2.40</title>
+<title>Final Lab Quick Grader v2.41</title>
 <style>
 :root{font-family:Arial,Helvetica,sans-serif;color:#17231f;background:#f3f5f3}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1180px;margin:auto;padding:22px}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
@@ -607,18 +607,31 @@ async function migrateLegacyGrades(){
  return migrated;
 }
 async function seedInitialRoster(){
- // Seed the bundled roster on each device without overwriting existing marks.
+ // Seed missing students and backfill only blank roster metadata on existing records.
+ // This repairs older local entries without overwriting any non-empty user data or grades.
  const existing=await reqP(tx(STORE).getAll());
- const existingIds=new Set(existing.filter(r=>r.courseId==="biophysics").map(r=>String(r.id)));
- let added=0;
- const t=db.transaction([STORE],"readwrite"), store=t.objectStore(STORE);
+ const existingRoster=new Map(existing.filter(r=>r.courseId==="biophysics"&&!r.recordType).map(r=>[String(r.id),r]));
+ let added=0,backfilled=0;
+ const now=new Date().toISOString();
+ const t=db.transaction([STORE],"readwrite"),store=t.objectStore(STORE);
  for(const student of INITIAL_ROSTER){
-  if(existingIds.has(String(student.id)))continue;
-  store.put({...student,courseId:"biophysics",dbKey:`biophysics::${student.id}`,result:false,createdAt:new Date().toISOString()});
-  added++;
+  const id=String(student.id),old=existingRoster.get(id),key=`biophysics::${id}`;
+  if(!old){
+   store.put({...student,id,courseId:"biophysics",dbKey:key,result:false,createdAt:now});
+   added++;
+   continue;
+  }
+  let changed=false;
+  for(const field of ["section","examDate","examTime","shift"]){
+   const current=old[field],incoming=student[field];
+   if((current===undefined||current===null||String(current).trim()==="")&&incoming!==undefined&&incoming!==null&&String(incoming).trim()!==""){
+    old[field]=incoming;changed=true;
+   }
+  }
+  if(changed){store.put({...old,dbKey:old.dbKey||key});backfilled++;}
  }
  await new Promise((resolve,reject)=>{t.oncomplete=resolve;t.onerror=()=>reject(t.error||new Error("Could not preload the student roster."));t.onabort=()=>reject(t.error||new Error("Roster preload was cancelled."));});
- return {added,total:INITIAL_ROSTER.length};
+ return {added,backfilled,total:INITIAL_ROSTER.length};
 }
 async function seedEngineeringRoster(){
  const version=ENGINEERING_ROSTER_SEED_VERSION;
@@ -676,7 +689,9 @@ async function updatePaperCounter(records){
  $("counterTotal").textContent=String(graded.length);
 }
 function renderTable(graded){
- graded=graded.slice().sort((a,b)=>a.name.localeCompare(b.name));
+ // Show the most recently saved or edited result first; older entries move downward.
+ const activityTime=r=>Date.parse(r.updatedAt||r.createdAt||"")||0;
+ graded=graded.slice().sort((a,b)=>activityTime(b)-activityTime(a)||(Number(b.revision)||0)-(Number(a.revision)||0));
  $("resultsBody").innerHTML=graded.length?graded.map(r=>{
   const key=esc(r.gradeKey||gradeKey(r.courseId,r.id,r.experiment,r.taName));
   return `<tr><td>${esc(r.id)}</td><td>${esc(r.name)}</td><td>${esc(r.taName||"—")}</td><td><b>${r.finalMark??"—"}</b></td><td>${esc(r.experiment||"—")}</td><td class="row-actions"><button class="secondary editRow" data-key="${key}">Edit</button> <button class="danger deleteRow" data-key="${key}">Delete</button></td><td class="case-cell">${r.note?`<span class="case-label case-edit" data-key="${key}">${esc(r.note)}</span>`:`<button class="caseBtn" data-key="${key}">+ Case</button>`}<select class="caseSelect note-ar" data-key="${key}" style="display:none"><option value="">Select Case</option><option>تخلفات</option><option>حفظ النتائج</option><option>حالة غش</option><option>تبديل تجربة</option><option>شغب أو إزعاج</option><option>ملاحظات أخرى</option><option value="__REMOVE__">Remove</option></select></td></tr>`;
@@ -740,7 +755,7 @@ async function importRoster(file,options={}){
   for(const item of parsed){
    const old=existing.get(item.id),key=`${activeCourseId}::${item.id}`;
    const record={...(old||{}),id:item.id,name:item.name,courseId:activeCourseId,dbKey:key,result:old?.result??false,createdAt:old?.createdAt||now};
-   for(const field of ["section","examDate","examTime","shift"])if(item[field]!==undefined)record[field]=item[field];
+   for(const field of ["section","examDate","examTime","shift"])if(item[field]!==undefined&&String(item[field]).trim()!=="")record[field]=item[field];
    store.put(record);
    old?updated++:added++;
   }
@@ -754,7 +769,7 @@ async function importRoster(file,options={}){
  for(const item of parsed){
   const old=await getRecord(item.id),r=old||{id:item.id,createdAt:new Date().toISOString(),result:false};
   r.name=item.name;
-  for(const field of ["section","examDate","examTime","shift"])if(item[field]!==undefined)r[field]=item[field];
+  for(const field of ["section","examDate","examTime","shift"])if(item[field]!==undefined&&String(item[field]).trim()!=="")r[field]=item[field];
   if(item.importedMark!==undefined&&Number.isInteger(item.importedMark)&&item.importedMark>=0&&item.importedMark<=20){
    if(old?.result&&old.finalMark!==item.importedMark){conflicts++;if(confirm(`Student ${item.id} — ${r.name} already has mark ${old.finalMark}. Replace it with imported mark ${item.importedMark}?`)){r.finalMark=item.importedMark;r.result=true;r.updatedAt=new Date().toISOString();grades++;}}
    else {r.finalMark=item.importedMark;r.result=true;r.updatedAt=r.updatedAt||new Date().toISOString();grades++;}
@@ -776,8 +791,23 @@ const dec=name=>files[name]?new TextDecoder().decode(files[name]):"";const parse
 const wb=parser.parseFromString(dec("xl/workbook.xml"),"text/xml"),sheetName=wb.querySelector("sheet")?.getAttribute("name");const rel=parser.parseFromString(dec("xl/_rels/workbook.xml.rels"),"text/xml");const rid=wb.querySelector("sheet")?.getAttribute("r:id");let target=rel.querySelector(`[Id="${rid}"]`)?.getAttribute("Target")||"worksheets/sheet1.xml";target=target.replace(/^\//,"");if(!target.startsWith("xl/"))target="xl/"+target;const sh=parser.parseFromString(dec(target),"text/xml");const rows=[...sh.querySelectorAll("sheetData row")].map(row=>[...row.querySelectorAll("c")].map(c=>{const ref=c.getAttribute("r"),m=ref.match(/[A-Z]+/),col=m?m[0].split("").reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1:0;let val=c.querySelector("v")?.textContent??"";if(c.getAttribute("t")==="s")val=strings[Number(val)]??"";else if(c.getAttribute("t")==="inlineStr")val=c.querySelector("is t")?.textContent??"";return [col,val]}).reduce((a,[i,val])=>(a[i]=val,a),[]));return rows;}
 function zipStore(files){const enc=new TextEncoder(),parts=[],central=[];let offset=0;const crcTable=(()=>{let t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();const crc=b=>{let c=0xffffffff;for(const x of b)c=crcTable[(c^x)&255]^(c>>>8);return(c^0xffffffff)>>>0};const u16=n=>[n&255,(n>>>8)&255],u32=n=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];for(const [name,text] of Object.entries(files)){const nb=enc.encode(name),data=enc.encode(text),c=crc(data),local=new Uint8Array([...u32(0x04034b50),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(c),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0),...nb,...data]);parts.push(local);central.push(new Uint8Array([...u32(0x02014b50),...u16(20),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(c),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset),...nb]));offset+=local.length;}const csize=central.reduce((a,b)=>a+b.length,0),end=new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(central.length),...u16(central.length),...u32(csize),...u32(offset),...u16(0)]);return new Blob([...parts,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});}
 function col(n){let s="";while(n){let r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26)}return s}
-function makeSheet(rows){return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((r,i)=>`<row r="${i+1}">${r.map((v,j)=>`<c r="${col(j+1)}${i+1}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`}
-function makeXlsx(sheets){const files={"[Content_Types].xml":`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,"_rels/.rels":`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,"xl/workbook.xml":`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xmlText(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`,"xl/_rels/workbook.xml.rels":`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}</Relationships>`};sheets.forEach((s,i)=>files[`xl/worksheets/sheet${i+1}.xml`]=makeSheet(s.rows));return zipStore(files)}
+function xlsxNumber(value){return {__xlsxType:"number",value:Number(value)}}
+function excelDateSerial(value){
+ if(value===null||value===undefined||String(value).trim()==="")return null;
+ if(typeof value==="number"||(typeof value==="string"&&/^\d+(?:\.0+)?$/.test(value.trim()))){const n=Number(value);if(n>=20000&&n<=80000)return Math.round(n);}
+ const s=String(value).trim();let y,m,d,match;
+ if((match=s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/))){y=Number(match[1]);m=Number(match[2]);d=Number(match[3]);}
+ else if((match=s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/))){d=Number(match[1]);m=Number(match[2]);y=Number(match[3]);}
+ else if((match=s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/))){d=Number(match[1]);y=Number(match[3]);m=new Date(`${match[2]} 1, 2000 UTC`).getUTCMonth()+1;}
+ else if((match=s.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/))){m=new Date(`${match[1]} 1, 2000 UTC`).getUTCMonth()+1;d=Number(match[2]);y=Number(match[3]);}
+ else return null;
+ const dt=new Date(Date.UTC(y,m-1,d));
+ if(!y||!m||!d||dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d)return null;
+ return Math.round((dt.getTime()-Date.UTC(1899,11,30))/86400000);
+}
+function xlsxDateCell(value){const serial=excelDateSerial(value);return serial===null?String(value??""):({...xlsxNumber(serial),style:1});}
+function makeSheet(rows){return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((r,i)=>`<row r="${i+1}">${r.map((v,j)=>{const ref=`${col(j+1)}${i+1}`;if(v&&typeof v==="object"&&v.__xlsxType==="number"&&Number.isFinite(v.value))return `<c r="${ref}"${v.style?` s="${v.style}"`:""}><v>${v.value}</v></c>`;return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v??"")}</t></is></c>`}).join("")}</row>`).join("")}</sheetData></worksheet>`}
+function makeXlsx(sheets){const files={"[Content_Types].xml":`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,"_rels/.rels":`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,"xl/workbook.xml":`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xmlText(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`,"xl/_rels/workbook.xml.rels":`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,"xl/styles.xml":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`};sheets.forEach((s,i)=>files[`xl/worksheets/sheet${i+1}.xml`]=makeSheet(s.rows));return zipStore(files)}
 function download(blob,name){const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)}
 const REVIEW_SCHEDULE_KEY="flqg_review_appointments_v1";
 function getReviewSchedules(){try{const x=JSON.parse(localStorage.getItem(REVIEW_SCHEDULE_KEY)||"{}");return x&&typeof x==="object"?x:{}}catch{return {}}}
@@ -915,8 +945,19 @@ $("confirmExperimentChangeBtn").onclick=()=>{
 async function exportXlsx(scope="ta"){
  const ta=$("taName").value.trim().toLowerCase();
  const rs=(await allGradeRecords()).filter(r=>scope==="course"||(ta&&String(r.taName||"").trim().toLowerCase()===ta));
+ // Older grade records may predate roster metadata fixes. Use the current roster as a safe fallback.
+ const roster=await allRecords(),rosterById=new Map(roster.map(st=>[normId(st.id),st]));
  const headers=["Student ID","Student Name","TA Name","Section","Exam Date","Exam Time","Shift","Experiment","Mark / 20","Doctor's Note","Additional Note","Last Modified"];
- const rows=[headers,...rs.sort((a,b)=>a.name.localeCompare(b.name)).map(r=>[r.id,r.name,r.taName||"",r.section||"",r.examDate||"",r.examTime||"",r.shift||"",r.experiment||"",r.finalMark??"",r.note||"",r.otherNote||"",r.updatedAt||""])];
+ const rows=[headers,...rs.sort((a,b)=>a.name.localeCompare(b.name)).map(r=>{
+  const st=rosterById.get(normId(r.id))||{};
+  const idText=String(r.id??"").trim();
+  const idCell=/^\d{1,15}$/.test(idText)&&!/^0\d+/.test(idText)?xlsxNumber(Number(idText)):idText;
+  const mark=Number(r.finalMark);
+  const markCell=r.finalMark!==null&&r.finalMark!==undefined&&String(r.finalMark).trim()!==""&&Number.isFinite(mark)?xlsxNumber(mark):"";
+  const dateValue=r.examDate||st.examDate||"";
+  const dateCell=xlsxDateCell(dateValue);
+  return [idCell,r.name||st.name||"",r.taName||"",r.section||st.section||"",dateCell,r.examTime||st.examTime||"",r.shift||st.shift||"",r.experiment||"",markCell,r.note||"",r.otherNote||"",r.updatedAt||""];
+ })];
  download(makeXlsx([{name:"Final Lab Results",rows}]),`Final_Lab_Results_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
 
@@ -1371,7 +1412,7 @@ async function importSharedSetup(file){
   const id=normId(st.id),key=`${st.courseId}::${id}`,old=existingRoster.get(key);
   const r=old||{dbKey:key,courseId:st.courseId,id,result:false,createdAt:now};
   r.id=id;r.courseId=st.courseId;r.dbKey=key;r.name=st.name||r.name||"";
-  for(const k of ["section","examDate","examTime","shift"])if(st[k]!==undefined)r[k]=st[k];
+  for(const k of ["section","examDate","examTime","shift"]){const incoming=st[k];if(incoming!==undefined&&incoming!==null&&String(incoming).trim()!=="")r[k]=incoming;}
   store.put(r);old?updated++:added++;
  }
  await new Promise((resolve,reject)=>{t.oncomplete=resolve;t.onerror=()=>reject(t.error||new Error("Could not import shared student rosters."));t.onabort=()=>reject(t.error||new Error("Shared roster import was cancelled."));});
